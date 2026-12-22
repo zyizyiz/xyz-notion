@@ -1,0 +1,17 @@
+[project]
+name = "xyz-notion"
+version = "0.1.0"
+description = "Personal Notion automation toolkit; first module syncs WeRead (微信读书) into Notion."
+requires-python = ">=3.10"
+readme = "README.md"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project.scripts]
+xyz-notion = "xyz_notion.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["xyz_notion*"]
