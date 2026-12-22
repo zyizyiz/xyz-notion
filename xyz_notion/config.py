@@ -7,7 +7,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-NOTION_PAGE_ID = "a8b2351a6496832db7d3818240a6ecfd"
 NOTION_MCP_URL = "https://mcp.notion.com/mcp"
 NOTION_MCP_CREDENTIAL = "mcp_oauth:profile:default:https://mcp.notion.com/mcp"
 WEREAD_GATEWAY = "https://i.weread.qq.com/api/agent/gateway"
@@ -16,6 +15,9 @@ WEREAD_SKILL_VERSION = "1.0.7"
 STATE_DIR = Path(os.environ.get("XYZ_NOTION_STATE_DIR", str(Path.home() / ".local/state/xyz-notion"))).expanduser()
 WEREAD_KEY_FILE = Path(
     os.environ.get("XYZ_NOTION_WEREAD_KEY_FILE", str(Path.home() / ".config/xyz-notion/weread-api-key"))
+).expanduser()
+PAGE_FILE = Path(
+    os.environ.get("XYZ_NOTION_PAGE_FILE", str(Path.home() / ".config/xyz-notion/page-id"))
 ).expanduser()
 
 _ID_RE = re.compile(
@@ -40,7 +42,31 @@ def page_id(value: str) -> str:
 
 
 def notion_page_id() -> str:
-    return page_id(os.environ.get("XYZ_NOTION_PAGE") or NOTION_PAGE_ID)
+    value = os.environ.get("XYZ_NOTION_PAGE", "").strip()
+    if not value and PAGE_FILE.is_file():
+        try:
+            value = PAGE_FILE.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise ConfigError(f"无法读取页面配置文件 {PAGE_FILE}: {exc}") from exc
+    if not value:
+        raise ConfigError(
+            "未配置目标 Notion 页面。\n"
+            "请运行 `xyz-notion setup --page <页面URL或ID>` 保存，"
+            "或传入 `--page`，或设置环境变量 XYZ_NOTION_PAGE"
+        )
+    return page_id(value)
+
+
+def save_notion_page_id(value: str, path: Path | None = None) -> Path:
+    target = path or PAGE_FILE
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(page_id(value) + "\n", encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        raise ConfigError(f"无法保存页面配置到 {target}: {exc}") from exc
+    return target
 
 
 def validate_weread_api_key(key: str) -> str:

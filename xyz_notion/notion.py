@@ -109,9 +109,6 @@ class NotionMCP:
         text = data.get("text", "") if isinstance(data, dict) else ""
         return text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
 
-    def fetch_page(self, page_url: str) -> str:
-        return self.fetch_text(page_url)
-
     def views(self, database_id_or_url: str) -> list[dict]:
         text = self.fetch_text(database_id_or_url)
         out = []
@@ -192,11 +189,6 @@ class NotionMCP:
         if content is not None:
             args["content"] = content
         return self.tool_json("notion-update-page", args)
-
-    def delete_pages(self, page_ids: list[str]) -> dict:
-        return self.tool_json(
-            "notion-delete-pages", {"page_ids": page_ids, "user_confirmed": True}
-        )
 
     def create_view(self, database_id: str, data_source_url: str, name: str, view_type: str = "table") -> str:
         result = self.tool(

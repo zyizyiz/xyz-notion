@@ -106,7 +106,6 @@ class Syncer:
         self.book_urls: dict[str, str] = {}
         self.author_pages: dict[str, str] = {}
         self.category_pages: dict[str, str] = {}
-        self.chapter_keys: set[tuple[str, int]] = set()
         self.read_records: dict[tuple[str, str], dict] = {}
         self.bookmark_ids: set[str] = set()
         self.review_ids: set[str] = set()
@@ -225,7 +224,6 @@ class Syncer:
                 continue
             if bid:
                 self.chapter_rows[(bid, uid)] = row
-        self.chapter_keys = set(self.chapter_rows)
         self.read_records = {}
         for row in self.existing["阅读记录"]:
             bids = rel_urls(row.get("书架"))
@@ -234,10 +232,8 @@ class Syncer:
             bid = self.page_to_book_id.get(page_key(bids[0]))
             if bid:
                 self.read_records[(bid, norm_text(row.get("标题")))] = row
-        self.bookmark_by_id = {norm_text(r.get("bookmarkId")): r for r in self.existing["划线"] if norm_text(r.get("bookmarkId"))}
-        self.review_by_id = {norm_text(r.get("reviewId")): r for r in self.existing["笔记"] if norm_text(r.get("reviewId"))}
-        self.bookmark_ids = set(self.bookmark_by_id)
-        self.review_ids = set(self.review_by_id)
+        self.bookmark_ids = {norm_text(r.get("bookmarkId")) for r in self.existing["划线"] if norm_text(r.get("bookmarkId"))}
+        self.review_ids = {norm_text(r.get("reviewId")) for r in self.existing["笔记"] if norm_text(r.get("reviewId"))}
         self.bookmark_count = Counter(norm_text(r.get("bookId")) for r in self.existing["划线"] if norm_text(r.get("bookId")))
         self.review_count = Counter(norm_text(r.get("bookId")) for r in self.existing["笔记"] if norm_text(r.get("bookId")))
         # Period caches
@@ -630,7 +626,7 @@ class Syncer:
                 continue
             sort = int(nb.get("sort") or 0)
             expected_reviews = nb.get("reviewCount")
-            expected_bookmarks = nb.get("noteCount")
+            expected_bookmarks = nb.get("noteCount") if self.sync_bookmark else None
             counts_match = (
                 (expected_reviews is None or int(expected_reviews) == self.review_count[book_id])
                 and (expected_bookmarks is None or int(expected_bookmarks) == self.bookmark_count[book_id])
@@ -666,7 +662,8 @@ class Syncer:
                     "updateTime": ch.get("updateTime") or 0,
                     "tar": ch.get("tar") or "",
                 }
-            bookmarks = [b for b in (bm_data.get("updated") or bm_data.get("bookmarks") or []) if isinstance(b, dict)]
+            raw_bookmarks = bm_data.get("updated") or bm_data.get("bookmarks") or []
+            bookmarks = [b for b in raw_bookmarks if isinstance(b, dict)] if self.sync_bookmark else []
             new_items = []
             seen_bm, seen_rv = set(), set()
             for b in bookmarks:

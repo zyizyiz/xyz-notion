@@ -37,7 +37,7 @@ def day_title(d: date) -> str:
 
 
 def week_bounds(d: date) -> tuple[date, date]:
-    start = d.fromordinal(d.toordinal() - d.weekday())
+    start = date.fromordinal(d.toordinal() - d.weekday())
     return start, date.fromordinal(start.toordinal() + 6)
 
 

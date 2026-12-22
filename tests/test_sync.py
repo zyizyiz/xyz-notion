@@ -9,7 +9,7 @@ from pathlib import Path
 from xyz_notion.dates import day_title, local_midnight_ts, month_title, ts_to_date, week_title, year_title
 from xyz_notion.sync import ALL_DB_NAMES, Syncer
 
-PAGE_ID = "a8b2351a6496832db7d3818240a6ecfd"
+PAGE_ID = "0123456789abcdef0123456789abcdef"
 
 
 def _hid(seed: str) -> str:
@@ -27,7 +27,6 @@ class FakeNotion:
         self.rows = {n: [] for n in ALL_DB_NAMES}
         self.page_content = {}
         self._seq = 0
-        self.update_log = []
         self.rows["设置"].append({
             "标题": "设置", "同步书签": "__YES__", "根据划线颜色设置文字颜色": "__YES__",
             "样式": "callout", "url": "https://app.notion.com/p/" + "0" * 32,
@@ -87,7 +86,6 @@ class FakeNotion:
     def update_page(self, page_id_or_url: str, properties=None, *, command="update_properties", icon=None, cover=None, content=None):
         self.calls += 1
         url = page_id_or_url if page_id_or_url.startswith("http") else f"https://app.notion.com/p/{page_id_or_url.replace('-', '')}"
-        self.update_log.append((name for name in ALL_DB_NAMES))
         if command == "insert_content":
             self.page_content[url] = (self.page_content.get(url, "") + "\n\n" + (content or "")).strip()
             return {"page_id": url}
@@ -239,6 +237,19 @@ class SyncFlowTest(unittest.TestCase):
             book = fake_notion.rows["书架"][0]
             self.assertEqual(book["阅读状态"], "已读")
             self.assertEqual(book["阅读进度"], 1.0)
+
+    def test_settings_can_disable_bookmark_sync(self):
+        fake_notion = FakeNotion()
+        fake_notion.rows["设置"][0]["同步书签"] = "__NO__"
+        wr = FakeWeRead()
+        with tempfile.TemporaryDirectory() as tmp:
+            syncer = Syncer(fake_notion, wr, page_id=PAGE_ID, state_dir=Path(tmp), log=lambda *a: None)
+            syncer.run()
+            self.assertEqual(fake_notion.rows["划线"], [])
+            self.assertEqual(len(fake_notion.rows["笔记"]), 1)
+            content = fake_notion.page_content.get(fake_notion.rows["书架"][0]["url"], "")
+            self.assertNotIn("一只猫", content)
+            self.assertIn("想法", content)
 
     def test_dry_run_writes_nothing(self):
         fake_notion = FakeNotion()

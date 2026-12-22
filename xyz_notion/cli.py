@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import (
+    PAGE_FILE,
     STATE_DIR,
     WEREAD_KEY_FILE,
     ConfigError,
@@ -20,6 +21,8 @@ from .config import (
     load_weread_api_key,
     mask_key,
     notion_page_id,
+    page_id as parse_page_id,
+    save_notion_page_id,
     save_weread_api_key,
     validate_weread_api_key,
 )
@@ -75,6 +78,7 @@ def _clients():
 
 
 def cmd_setup(args) -> int:
+    target_page = parse_page_id(args.page) if args.page else notion_page_id()
     existing = None
     try:
         existing = load_weread_api_key()
@@ -87,27 +91,32 @@ def cmd_setup(args) -> int:
 
     if args.key_stdin or not sys.stdin.isatty():
         key = sys.stdin.readline().strip()
-        if not key and existing:
+        if not key and existing and not args.page:
             print("未输入新 Key，保留现有配置。")
             return EXIT_OK
     else:
         prompt = "请输入新的微信读书 API Key（wrk-...，回车保留现有）: " if existing else "请输入微信读书 API Key（wrk-...）: "
         key = getpass.getpass(prompt).strip()
-        if not key and existing:
+        if not key and existing and not args.page:
             print("保留现有配置。")
             return EXIT_OK
 
+    if not key and existing:
+        key = existing
     key = validate_weread_api_key(key)
     print("正在验证微信读书连接...")
     profile = WeReadClient(key).profile()
-    save_weread_api_key(key)
-    print(f"已保存 Key 到 {WEREAD_KEY_FILE}（权限 600）")
     print("微信读书账号:", profile.get("name") or "?", "vid:", profile.get("userVid") or "?")
 
     print("正在验证 Notion 页面连接...")
     notion = NotionMCP(load_notion_mcp_token())
-    syncer = Syncer(notion, WeReadClient(key), page_id=args.page or notion_page_id(), dry_run=True, log=lambda *_: None)
+    syncer = Syncer(notion, WeReadClient(key), page_id=target_page, dry_run=True, log=lambda *_: None)
     syncer.discover()
+    save_weread_api_key(key)
+    print(f"已保存 Key 到 {WEREAD_KEY_FILE}（权限 600）")
+    if args.page:
+        save_notion_page_id(target_page)
+        print(f"已保存目标页面到 {PAGE_FILE}（{target_page}）")
     print("Notion 页面连接正常。")
     print("下一步: xyz-notion check && xyz-notion sync")
     return EXIT_OK
@@ -115,7 +124,10 @@ def cmd_setup(args) -> int:
 
 def cmd_status(args) -> int:
     print(f"xyz-notion {__version__}")
-    print("Notion 页面:", notion_page_id())
+    try:
+        print(f"Notion 页面: {notion_page_id()}")
+    except ConfigError:
+        print("Notion 页面: 未配置（运行 xyz-notion setup --page <页面URL或ID>）")
     env_key = os.environ.get("WEREAD_API_KEY", "").strip()
     if env_key:
         print(f"微信读书 Key: 已由环境变量配置 {mask_key(env_key)}")
@@ -123,8 +135,8 @@ def cmd_status(args) -> int:
         try:
             key = load_weread_api_key()
             print(f"微信读书 Key: {mask_key(key)} ({WEREAD_KEY_FILE})")
-        except ConfigError as exc:
-            print(f"微信读书 Key: 未配置（运行 xyz-notion setup）")
+        except ConfigError:
+            print("微信读书 Key: 未配置（运行 xyz-notion setup）")
     try:
         mode = stat.S_IMODE(WEREAD_KEY_FILE.stat().st_mode)
         print(f"Key 文件权限: {mode:o}" + ("（建议 chmod 600）" if mode & 0o077 else ""))
@@ -201,9 +213,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"xyz-notion {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     page_opt = argparse.ArgumentParser(add_help=False)
-    page_opt.add_argument("--page", help="目标 Notion 页面 URL 或 ID（默认 Bear‘s 微信读书，或环境变量 XYZ_NOTION_PAGE）")
+    page_opt.add_argument("--page", help="目标 Notion 页面 URL 或 ID（默认读取已保存配置或环境变量 XYZ_NOTION_PAGE）")
 
-    setup = sub.add_parser("setup", parents=[page_opt], help="交互式保存微信读书 API Key 并验证连接")
+    setup = sub.add_parser("setup", parents=[page_opt], help="交互式保存微信读书 API Key 与目标页面并验证连接")
     setup.add_argument("--key-stdin", action="store_true", help="强制从标准输入读取 Key")
     setup.set_defaults(func=cmd_setup)
 
